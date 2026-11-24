@@ -1,0 +1,16 @@
+# Virtual environment
+venv/
+env/
+ENV/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS metadata
+.DS_Store
+
+# Data archives & large files
+archive.zip
+archive/
