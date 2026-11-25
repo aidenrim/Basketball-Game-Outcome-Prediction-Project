@@ -165,6 +165,9 @@ diff = f_home - f_away
 
 hca = np.mean(margin[:split] - diff[:split])
 pred_margin = hca + diff
+avg_total = np.mean(meta.homeScore.iloc[:split] + meta.awayScore.iloc[:split])
+pred_home = (avg_total + pred_margin) / 2
+pred_away = (avg_total - pred_margin) / 2
 sigma = np.std(margin[:split] - pred_margin[:split], ddof=1)
 norm_cdf = np.vectorize(lambda z: 0.5 * (1 + math.erf(z / math.sqrt(2))))
 p_win = norm_cdf(pred_margin / sigma)
@@ -218,9 +221,23 @@ coef.to_csv(os.path.join(OUT_DIR, "ar_coefficients.csv"), index=False)
 
 preds = meta.iloc[split:].reset_index(drop=True).copy()
 preds["actual_margin"], preds["pred_margin"] = m_te, pred_margin[split:]
+preds["pred_home_score"] = np.round(pred_home[split:], 1)
+preds["pred_away_score"] = np.round(pred_away[split:], 1)
 preds["margin_ci05"], preds["margin_ci95"] = lo, hi
 preds["p_home_win"] = p_win[split:]
 preds.to_csv(os.path.join(OUT_DIR, "ts_test_predictions.csv"), index=False)
+
+home_mae = np.mean(np.abs(preds["homeScore"] - preds["pred_home_score"]))
+away_mae = np.mean(np.abs(preds["awayScore"] - preds["pred_away_score"]))
+print(f"Score MAE: Home {home_mae:.2f} pts  |  Away {away_mae:.2f} pts")
+
+team_name_map = dict(zip(team_stats[team_id_col], team_stats["teamName"]))
+sample = preds.tail(15).copy()
+sample["awayTeam"] = sample["awayTeamId"].map(team_name_map).fillna(sample["awayTeamId"])
+sample["homeTeam"] = sample["homeTeamId"].map(team_name_map).fillna(sample["homeTeamId"])
+sample["p_home_win"] = (sample["p_home_win"] * 100).round(1).astype(str) + "%"
+print("\n--- Sample Predicted Scores (Recent Held-Out Games) ---")
+print(sample[["gameDate", "awayTeam", "pred_away_score", "homeTeam", "pred_home_score", "p_home_win"]].to_string(index=False))
 
 INK, INK2, GRID, SURF = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 C_TS, C_CNN = "#2a78d6", "#eb6834"
