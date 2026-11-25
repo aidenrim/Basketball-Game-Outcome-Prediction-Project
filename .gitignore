@@ -14,3 +14,7 @@ __pycache__/
 # Data archives & large files
 archive.zip
 archive/
+archive/
+.venv/
+__pycache__/
+.DS_Store

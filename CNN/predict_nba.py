@@ -238,6 +238,15 @@ print(f"Brier Score         : {brier_score_loss(actual_wins, test_probs):.4f}")
 print(f"Home Score MAE      : {mean_absolute_error(actual_h_scores, pred_h_scores):.2f} pts (RMSE: {np.sqrt(mean_squared_error(actual_h_scores, pred_h_scores)):.2f})")
 print(f"Away Score MAE      : {mean_absolute_error(actual_a_scores, pred_a_scores):.2f} pts (RMSE: {np.sqrt(mean_squared_error(actual_a_scores, pred_a_scores)):.2f})")
 
+results_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
+os.makedirs(results_dir, exist_ok=True)
+pd.DataFrame({
+    "home_win_prob": test_probs,
+    "pred_home_score": pred_h_scores,
+    "pred_away_score": pred_a_scores,
+}).to_csv(os.path.join(results_dir, "cnn_test_predictions.csv"), index=False)
+print(f"Saved CNN holdout predictions to {results_dir}")
+
 train_model(cnn_model, X_h_tensor, X_a_tensor, y_h_tensor, y_a_tensor, y_w_tensor, epochs=8, batch_size=64)
 
 last_recorded_date = completed_games["gameDate"].max()
