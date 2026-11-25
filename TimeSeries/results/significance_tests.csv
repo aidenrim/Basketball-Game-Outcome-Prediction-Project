@@ -1,0 +1,3 @@
+test,estimate,ci95_low,ci95_high,p_value,note
+Accuracy difference (AR - CNN),0.010494097070397945,-0.00788150415391345,0.030170529077393926,0.3065562733793729,"McNemar: AR right/CNN wrong = 265, CNN right/AR wrong = 241"
+Log loss improvement (CNN - AR),0.01065258867088914,0.0027249448659675186,0.018395799896938583,,"paired bootstrap, 5000 resamples"
