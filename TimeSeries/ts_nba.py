@@ -56,14 +56,55 @@ except FileNotFoundError:
     team_stats = load_csv("TeamStatistics.csv")
 games = load_csv("Games.csv")
 
+VALID_GAME_TYPES = {
+    "Regular Season",
+    "Playoffs",
+    "Play-in Tournament",
+    "NBA Emirates Cup",
+    "Emirates NBA Cup",
+    "NBA Cup",
+}
+COVID_SEASONS = {"2019-20", "2020-21"}
+MIN_HISTORY = 3
+
+
+def extract_season_from_game_id(game_ids):
+    codes = (
+        pd.Series(game_ids, index=getattr(game_ids, "index", None))
+        .astype("int64")
+        .astype(str)
+        .str.zfill(8)
+        .str[1:3]
+    )
+    start_year = 2000 + codes.astype(int)
+    end_suffix = ((start_year + 1) % 100).astype(str).str.zfill(2)
+    return start_year.astype(str) + "-" + end_suffix
+
+
 team_stats = normalize_date_col(team_stats)
 games = normalize_date_col(games)
-team_stats = team_stats[team_stats["gameDate"] >= CUTOFF_DATE].copy()
 games = games[games["gameDate"] >= CUTOFF_DATE].copy()
+game_type_col = find_col(games, ["gameType", "game_type"])
+games = games[games[game_type_col].isin(VALID_GAME_TYPES)].copy()
+game_id_col = find_col(games, ["gameId", "game_id"])
+ts_game_id_col = find_col(team_stats, ["gameId", "game_id"])
+games["season"] = extract_season_from_game_id(games[game_id_col])
+games = games[~games["season"].isin(COVID_SEASONS)].copy()
+
+home_id_col = find_col(games, ["hometeamId", "homeTeamId", "home_team_id"])
+away_id_col = find_col(games, ["awayteamId", "awayTeamId", "away_team_id"])
+home_score_col = find_col(games, ["homeScore", "hometeamScore", "home_score"])
+away_score_col = find_col(games, ["awayScore", "awayteamScore", "away_score"])
+completed = (
+    games.dropna(subset=[home_score_col, away_score_col])
+    .sort_values(["gameDate", game_id_col])
+    .reset_index(drop=True)
+)
 
 team_id_col = find_col(team_stats, ["teamId", "team_id"])
-team_stats = team_stats.sort_values([team_id_col, "gameDate"]).reset_index(drop=True)
-games = games.sort_values("gameDate").reset_index(drop=True)
+season_map = completed[[game_id_col, "season"]].drop_duplicates(subset=[game_id_col])
+team_stats = team_stats.merge(season_map, left_on=ts_game_id_col, right_on=game_id_col, how="inner")
+team_stats = team_stats.sort_values([team_id_col, "season", "gameDate"]).reset_index(drop=True)
 
 pm_col = find_col(team_stats, ["plusMinusPoints"], required=False)
 if pm_col is not None:
@@ -74,43 +115,38 @@ else:
 team_stats["pm"] = team_stats["pm"].fillna(0).astype(float)
 
 team_series = {}
-for tid, grp in team_stats.groupby(team_id_col):
+for key, grp in team_stats.groupby([team_id_col, "season"]):
     grp = grp.sort_values("gameDate")
-    team_series[tid] = (grp["gameDate"].values, grp["pm"].values)
-
-home_id_col = find_col(games, ["hometeamId", "homeTeamId", "home_team_id"])
-away_id_col = find_col(games, ["awayteamId", "awayTeamId", "away_team_id"])
-home_score_col = find_col(games, ["homeScore", "hometeamScore", "home_score"])
-away_score_col = find_col(games, ["awayScore", "awayteamScore", "away_score"])
-completed = games.dropna(subset=[home_score_col, away_score_col]).sort_values("gameDate").reset_index(drop=True)
+    team_series[key] = (grp["gameDate"].values, grp["pm"].values)
 
 
 def lags(series, idx):
     hist = series[max(0, idx - SEQ_LEN):idx]
     if len(hist) < SEQ_LEN:
-        hist = np.concatenate([np.repeat(hist[:1], SEQ_LEN - len(hist)), hist])
+        hist = np.concatenate([np.zeros(SEQ_LEN - len(hist)), hist])
     return hist[::-1]
 
 
 rows, H_lags, A_lags, margin = [], [], [], []
 for _, row in completed.iterrows():
-    hid, aid, gdate = row[home_id_col], row[away_id_col], row["gameDate"]
-    if hid not in team_series or aid not in team_series:
+    season, gdate = row["season"], row["gameDate"]
+    h_key, a_key = (row[home_id_col], season), (row[away_id_col], season)
+    if h_key not in team_series or a_key not in team_series:
         continue
-    h_dates, h_pm = team_series[hid]
-    a_dates, a_pm = team_series[aid]
+    h_dates, h_pm = team_series[h_key]
+    a_dates, a_pm = team_series[a_key]
     h_idx, a_idx = np.searchsorted(h_dates, gdate), np.searchsorted(a_dates, gdate)
-    if h_idx < 3 or a_idx < 3:
+    if h_idx < MIN_HISTORY or a_idx < MIN_HISTORY:
         continue
     H_lags.append(lags(h_pm, h_idx))
     A_lags.append(lags(a_pm, a_idx))
     hs, as_ = float(row[home_score_col]), float(row[away_score_col])
     margin.append(hs - as_)
-    rows.append((gdate, hid, aid, hs, as_))
+    rows.append((row[game_id_col], gdate, season, row[home_id_col], row[away_id_col], hs, as_))
 
 H_lags, A_lags, margin = np.array(H_lags), np.array(A_lags), np.array(margin)
 y_win = (margin > 0).astype(float)
-meta = pd.DataFrame(rows, columns=["gameDate", "homeTeamId", "awayTeamId", "homeScore", "awayScore"])
+meta = pd.DataFrame(rows, columns=["gameId", "gameDate", "season", "homeTeamId", "awayTeamId", "homeScore", "awayScore"])
 
 split = int(len(margin) * TRAIN_FRAC)
 split_date = meta.gameDate.iloc[split]
@@ -118,8 +154,8 @@ print(f"\nGames: {len(margin)} | train {split} | test {len(margin) - split} (mos
 print(f"Test window: {split_date.date()} -> {meta.gameDate.iloc[-1].date()}")
 
 team_X, team_y, team_dates = [], [], []
-for tid, (dates, pm) in team_series.items():
-    for i in range(3, len(pm)):
+for key, (dates, pm) in team_series.items():
+    for i in range(MIN_HISTORY, len(pm)):
         if dates[i] >= np.datetime64(split_date):
             break
         team_X.append(lags(pm, i))
@@ -198,12 +234,20 @@ cnn = None
 cnn_path = os.path.join(REPO_ROOT, "CNN", "results", "cnn_test_predictions.csv")
 if os.path.exists(cnn_path):
     cnn = pd.read_csv(cnn_path)
-    if len(cnn) == len(y_te):
-        results.append(scores("CNN", cnn["home_win_prob"].values,
-                              (cnn["pred_home_score"] - cnn["pred_away_score"]).values))
-    else:
+    if "gameId" in cnn.columns:
+        test_ids = meta["gameId"].iloc[split:].astype(str).reset_index(drop=True)
+        cnn["gameId"] = cnn["gameId"].astype(str)
+        cnn = pd.DataFrame({"gameId": test_ids}).merge(cnn, on="gameId", how="left")
+        missing = int(cnn["home_win_prob"].isna().sum())
+        if missing > 0:
+            print(f"! {missing} of {len(cnn)} test games have no CNN prediction -- rerun CNN/predict_nba.py; CNN skipped")
+            cnn = None
+    elif len(cnn) != len(y_te):
         print(f"! CNN file has {len(cnn)} rows, expected {len(y_te)} -- skipped")
         cnn = None
+    if cnn is not None:
+        results.append(scores("CNN", cnn["home_win_prob"].values,
+                              (cnn["pred_home_score"] - cnn["pred_away_score"]).values))
 else:
     print("! CNN/results/cnn_test_predictions.csv not found -- run CNN/predict_nba.py first to include the CNN")
 

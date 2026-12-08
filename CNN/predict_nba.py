@@ -344,6 +344,7 @@ def main():
     home_seqs, away_seqs = [], []
     home_lens, away_lens = [], []
     y_home, y_away, y_win = [], [], []
+    kept_game_ids = []
 
     for _, row in completed_games.iterrows():
         hid = row[home_id_col]
@@ -370,6 +371,7 @@ def main():
         y_home.append(hs)
         y_away.append(as_)
         y_win.append(1.0 if hs > as_ else 0.0)
+        kept_game_ids.append(row[game_id_col])
 
     X_home_arr = np.array(home_seqs, dtype=np.float32)
     X_away_arr = np.array(away_seqs, dtype=np.float32)
@@ -436,6 +438,7 @@ def main():
     results_dir = os.path.join(SCRIPT_DIR, "results")
     os.makedirs(results_dir, exist_ok=True)
     pd.DataFrame({
+        "gameId": kept_game_ids[split_idx:],
         "home_win_prob": test_probs,
         "pred_home_score": pred_h_scores,
         "pred_away_score": pred_a_scores,

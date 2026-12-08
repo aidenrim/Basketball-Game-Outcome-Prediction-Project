@@ -11,7 +11,12 @@ RNG = np.random.default_rng(42)
 
 ts = pd.read_csv(os.path.join(OUT_DIR, "ts_test_predictions.csv"), parse_dates=["gameDate"])
 cnn = pd.read_csv(os.path.join(REPO_ROOT, "CNN", "results", "cnn_test_predictions.csv"))
-if len(cnn) != len(ts):
+if "gameId" in cnn.columns and "gameId" in ts.columns:
+    cnn["gameId"] = cnn["gameId"].astype(str)
+    cnn = pd.DataFrame({"gameId": ts["gameId"].astype(str)}).merge(cnn, on="gameId", how="left")
+    if cnn["home_win_prob"].isna().any():
+        raise ValueError("Some test games have no CNN prediction; rerun CNN/predict_nba.py, then TimeSeries/ts_nba.py")
+elif len(cnn) != len(ts):
     raise ValueError(f"CNN has {len(cnn)} rows, time series has {len(ts)}; rerun both scripts")
 
 y = (ts["actual_margin"] > 0).astype(int).values
@@ -35,7 +40,7 @@ for name, p in models.items():
 tiers_df = pd.DataFrame(tier_rows)
 tiers_df.to_csv(os.path.join(OUT_DIR, "accuracy_by_confidence.csv"), index=False)
 
-seasons = ts["gameDate"].apply(season)
+seasons = ts["season"] if "season" in ts.columns else ts["gameDate"].apply(season)
 season_rows = []
 for s in sorted(seasons.unique()):
     mask = (seasons == s).values
