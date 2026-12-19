@@ -4,7 +4,7 @@
 
 ## Overview
 
-Our project is the NBA Game Outcome Prediction Model. We will use a 1D CNN and a time series model to predict the outcome of a given regular season NBA game. The models will run on the box scores of the previous 10 games for each team, starting from the 2015-16 season and excluding the 2019-20 and 2020-21 seasons, and preseason and exhibition games. 
+Our project is the NBA Game Outcome Prediction Model. We will use a 1D CNN and a time series model to predict the outcome of a given NBA game. The models will run on the box scores of the previous 10 games for each team, starting from the 2015-16 season and excluding the 2019-20 and 2020-21 seasons, and preseason and exhibition games. 
 
 ## Models
 
